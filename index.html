@@ -1,0 +1,1751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PathLab — Interactive Graph Search Visualizer</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Plus Jakarta Sans, Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          boxShadow: {
+            'glass': '0 8px 32px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04)',
+            'dock': '0 12px 40px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06)',
+          }
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Frosted Glass Surfaces */
+    .glass {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    /* Delicate Dot-Grid Canvas */
+    .dot-grid {
+      background-color: #FFFFFF;
+      background-image: radial-gradient(#CBD5E1 1.1px, transparent 1.1px);
+      background-size: 22px 22px;
+    }
+
+    /* SVG Transitions */
+    .graph-node { cursor: grab; }
+    .graph-node:active { cursor: grabbing; }
+    .graph-node.mode-crosshair { cursor: pointer; }
+    .graph-edge { cursor: pointer; }
+    .node-core { transition: fill 0.22s ease, stroke 0.22s ease, stroke-width 0.22s ease; }
+    .edge-line { transition: stroke 0.22s ease, stroke-width 0.22s ease; }
+
+    /* Pulse Ring on Active Expanding Node */
+    @keyframes nodePulse {
+      0% { transform: scale(1); opacity: 0.75; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+    .pulse-ring {
+      transform-origin: center;
+      transform-box: fill-box;
+      animation: nodePulse 1.15s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+
+    /* Flowing Dashed Optimal Path */
+    @keyframes pathFlow {
+      to { stroke-dashoffset: -28; }
+    }
+    .edge-path-flow {
+      stroke-dasharray: 8 6;
+      animation: pathFlow 0.75s linear infinite;
+    }
+
+    /* Active Navigation Pill */
+    .nav-pill.active {
+      background-color: #0F172A;
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+    }
+
+    /* Algorithm Pills */
+    .algo-pill.active {
+      background-color: #4F46E5;
+      color: #FFFFFF;
+      border-color: #4F46E5;
+      box-shadow: 0 2px 10px rgba(79, 70, 229, 0.3);
+    }
+
+    /* Canvas Tool Button */
+    .tool-btn.active {
+      background-color: #EEF2FF;
+      color: #4F46E5;
+      border-color: #C7D2FE;
+    }
+
+    /* Pseudocode Tab */
+    .pseudo-tab.active {
+      background-color: #EEF2FF;
+      color: #4338CA;
+      border-color: #C7D2FE;
+    }
+
+    /* Bar Chart Smooth Fill */
+    .bar-fill {
+      transition: height 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #F1F5F9; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+
+    /* Syntax Highlighting for Pseudocode */
+    .kw { color: #4F46E5; font-weight: 600; }
+    .fn { color: #0284C7; font-weight: 600; }
+    .cm { color: #94A3B8; font-style: italic; }
+    .nm { color: #D97706; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- ==================== FLOATING TOP NAVBAR ==================== -->
+  <header class="sticky top-0 z-40 glass border-b border-slate-200/80">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-500 text-white flex items-center justify-center shadow-sm shadow-indigo-200">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="5" cy="18" r="2.5"></circle>
+            <circle cx="12" cy="6" r="2.5"></circle>
+            <circle cx="19" cy="18" r="2.5"></circle>
+            <path d="M7 16l3.5-8"></path>
+            <path d="M13.5 8L17 16"></path>
+            <path d="M7.5 18h9" stroke-dasharray="2 2"></path>
+          </svg>
+        </div>
+        <div class="flex items-baseline gap-1.5">
+          <span class="font-display font-extrabold text-lg tracking-tight text-slate-900">Path<span class="text-indigo-600">Lab</span></span>
+          <span class="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-indigo-50 text-indigo-700 border border-indigo-100">v2.0</span>
+        </div>
+      </div>
+
+      <!-- Center Segmented Nav -->
+      <nav class="flex items-center gap-1 bg-slate-100/90 p-1 rounded-full border border-slate-200/80 overflow-x-auto" role="tablist">
+        <button type="button" data-tab="sandbox" class="nav-pill active whitespace-nowrap px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">
+          Sandbox
+        </button>
+        <button type="button" data-tab="race" class="nav-pill whitespace-nowrap px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer inline-flex items-center gap-1">
+          <span>Race Mode</span>
+        </button>
+        <button type="button" data-tab="benchmarks" class="nav-pill whitespace-nowrap px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">
+          Benchmarks
+        </button>
+        <button type="button" data-tab="learn" class="nav-pill whitespace-nowrap px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">
+          Learn &amp; Code
+        </button>
+      </nav>
+
+      <!-- Right Controls: Directed Toggle + JSON -->
+      <div class="hidden lg:flex items-center gap-2 shrink-0">
+        <button type="button" id="btn-export-json" title="Export Graph JSON" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 transition cursor-pointer">
+          Export JSON
+        </button>
+        <button type="button" id="btn-import-json" title="Import Graph JSON" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 transition cursor-pointer">
+          Import
+        </button>
+        <input id="json-file-input" type="file" accept=".json" class="hidden" />
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Container -->
+  <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border shadow-glass text-xs sm:text-sm font-medium flex items-center gap-3 transition-all">
+    <span id="toast-msg"></span>
+    <button type="button" onclick="hideToast()" class="text-xs font-bold opacity-60 hover:opacity-100 cursor-pointer">✕</button>
+  </div>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <main class="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 flex-1">
+
+    <!-- ================================================================ -->
+    <!-- VIEW 1: INTERACTIVE SANDBOX                                      -->
+    <!-- ================================================================ -->
+    <section id="view-sandbox" class="space-y-4">
+
+      <!-- Top Preset & Start/Goal Bar -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-500">
+            <span>Preset</span>
+            <select id="preset-select" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none cursor-pointer">
+              <option value="campus">Campus Map (7 Nodes, Equal Cost)</option>
+              <option value="weighted">Weighted Shortcut Trap (UCS Demo)</option>
+              <option value="maze">Deep Maze Tree (DFS / IDS Demo)</option>
+              <option value="blank">Blank Canvas (Start Fresh)</option>
+            </select>
+          </label>
+
+          <button type="button" id="btn-toggle-directed" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer">
+            <span id="directed-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="directed-label">Undirected</span>
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            Start
+            <select id="start-select" class="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none cursor-pointer"></select>
+          </label>
+          <span class="text-slate-300">→</span>
+          <label class="flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+            Goal
+            <select id="goal-select" class="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none cursor-pointer"></select>
+          </label>
+
+          <button type="button" id="btn-toggle-inspector" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+            Inspector
+          </button>
+        </div>
+      </div>
+
+      <!-- Canvas + Inspector Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- LEFT: Dot-Grid Canvas + Floating Tools + Bottom Dock -->
+        <div id="canvas-col" class="lg:col-span-8 space-y-3 transition-all">
+          <div class="relative bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+
+            <!-- Floating Canvas Tool Pill (Top Left) -->
+            <div class="absolute top-3 left-3 z-20 glass border border-slate-200/90 rounded-2xl p-1 shadow-glass flex flex-wrap items-center gap-0.5 max-w-[92%]">
+              <button type="button" data-tool="move" class="tool-btn active px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer" title="Drag & Move Nodes">Move</button>
+              <button type="button" data-tool="add-node" class="tool-btn px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer" title="Click canvas to add a node">+ Node</button>
+              <button type="button" data-tool="add-edge" class="tool-btn px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer" title="Click two nodes to connect">+ Edge</button>
+              <button type="button" data-tool="delete" class="tool-btn px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer" title="Click node or edge to delete">Delete</button>
+              <button type="button" data-tool="set-start" class="tool-btn px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50 transition cursor-pointer" title="Click a node to set Start">Start</button>
+              <button type="button" data-tool="set-goal" class="tool-btn px-2.5 py-1.5 rounded-xl border border-transparent text-[11px] font-semibold text-rose-700 hover:bg-rose-50 transition cursor-pointer" title="Click a node to set Goal">Goal</button>
+              <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+              <button type="button" id="btn-auto-layout" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer" title="Auto-Arrange Nodes">Arrange</button>
+              <button type="button" id="btn-zoom-reset" class="px-2 py-1.5 rounded-xl text-[11px] font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer" title="Reset View">↺</button>
+            </div>
+
+            <!-- Legend Pill (Top Right, hidden on small) -->
+            <div class="hidden xl:flex absolute top-3 right-3 z-20 glass border border-slate-200/90 rounded-full px-3 py-1.5 shadow-sm items-center gap-3 text-[10px] font-semibold text-slate-600">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Start / Path</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Goal</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Frontier</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-500"></span>Explored</span>
+            </div>
+
+            <!-- SVG Dot-Grid Canvas -->
+            <div class="dot-grid relative">
+              <svg id="graph-svg" viewBox="0 0 800 470" class="w-full h-auto block select-none touch-none" aria-label="Interactive Graph Sandbox">
+                <defs>
+                  <marker id="arrow-default" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#94A3B8" />
+                  </marker>
+                  <marker id="arrow-path" viewBox="0 0 10 10" refX="26" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669" />
+                  </marker>
+                </defs>
+                <g id="svg-edges"></g>
+                <g id="svg-particles"></g>
+                <g id="svg-nodes"></g>
+              </svg>
+            </div>
+
+            <!-- Preset Insight Banner -->
+            <div id="preset-insight" class="hidden px-4 py-2.5 bg-indigo-50/80 border-t border-indigo-100 text-xs text-indigo-900 flex items-center gap-2">
+              <span class="text-sm">💡</span>
+              <span id="preset-insight-text"></span>
+            </div>
+          </div>
+
+          <!-- Floating Bottom Control Dock -->
+          <div class="glass border border-slate-200/90 rounded-2xl p-3 shadow-dock flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <!-- Algorithm Selector Pills -->
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-algo="BFS" class="algo-pill active px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer">BFS</button>
+              <button type="button" data-algo="DFS" class="algo-pill px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer">DFS</button>
+              <button type="button" data-algo="UCS" class="algo-pill px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer">UCS</button>
+              <button type="button" data-algo="DLS" class="algo-pill px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer">DLS</button>
+              <button type="button" data-algo="IDS" class="algo-pill px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer">IDS</button>
+
+              <div id="dls-limit-wrap" class="hidden items-center gap-1 pl-2 ml-1 border-l border-slate-200">
+                <span class="text-xs font-mono font-semibold text-slate-500">l=</span>
+                <button type="button" id="btn-limit-dec" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">−</button>
+                <input id="depth-limit" type="number" min="0" max="12" value="2" class="w-9 text-center font-mono text-xs font-bold border border-slate-200 rounded-lg py-1 focus:outline-none focus:border-indigo-500" />
+                <button type="button" id="btn-limit-inc" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer">+</button>
+              </div>
+            </div>
+
+            <!-- Playback Controls -->
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-run" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shadow-indigo-200 transition cursor-pointer">Run</button>
+              <button type="button" id="btn-play" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer">Play</button>
+              <button type="button" id="btn-step-back" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer" title="Step Back">←</button>
+              <button type="button" id="btn-step-fwd" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer" title="Step Forward">→</button>
+              <button type="button" id="btn-reset" class="px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold transition cursor-pointer">Reset</button>
+
+              <label class="flex items-center gap-1.5 ml-1 text-[11px] font-mono font-semibold text-slate-500">
+                <input id="speed-slider" type="range" min="0.25" max="3" step="0.25" value="1" class="w-16 accent-indigo-600 cursor-pointer" />
+                <span id="speed-label" class="w-9">1.0x</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: Live Inspector Drawer -->
+        <aside id="inspector-drawer" class="lg:col-span-4 space-y-3">
+          <!-- KPI Row -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Live Inspector</h2>
+              <span id="step-badge" class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">Step 0 / 0</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Nodes Expanded</p>
+                <p id="kpi-expanded" class="font-display text-xl font-bold text-slate-900 mt-0.5">0</p>
+              </div>
+              <div class="rounded-xl bg-amber-50/70 border border-amber-100 p-2.5">
+                <p class="text-[10px] font-semibold uppercase tracking-wide text-amber-700">Max Frontier</p>
+                <p id="kpi-frontier" class="font-display text-xl font-bold text-amber-700 mt-0.5">0</p>
+              </div>
+              <div class="rounded-xl bg-emerald-50/70 border border-emerald-100 p-2.5">
+                <p class="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Path Cost</p>
+                <p id="kpi-cost" class="font-display text-xl font-bold text-emerald-700 mt-0.5">—</p>
+              </div>
+              <div class="rounded-xl bg-slate-50 border border-slate-100 p-2.5">
+                <p class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Time</p>
+                <p id="kpi-time" class="font-mono text-base font-bold text-slate-900 mt-1">—</p>
+              </div>
+            </div>
+
+            <!-- Final Path Breadcrumbs -->
+            <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5 space-y-1">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Current Path</p>
+              <div id="inspector-path" class="flex flex-wrap items-center gap-1 text-xs font-mono font-semibold text-slate-400">
+                Ready to run
+              </div>
+            </div>
+          </div>
+
+          <!-- Visual Data Structure Panel -->
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-amber-600 mb-1.5">
+                Frontier <span id="ds-label" class="normal-case font-medium text-slate-400">(FIFO Queue)</span>
+              </p>
+              <div id="ds-frontier" class="flex flex-wrap gap-1.5 min-h-[30px] p-2 rounded-xl bg-amber-50/40 border border-amber-100">
+                <span class="text-xs font-mono text-slate-400">empty</span>
+              </div>
+            </div>
+
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-sky-600 mb-1.5">Explored Set</p>
+              <div id="ds-explored" class="flex flex-wrap gap-1.5 min-h-[30px] p-2 rounded-xl bg-sky-50/40 border border-sky-100">
+                <span class="text-xs font-mono text-slate-400">empty</span>
+              </div>
+            </div>
+
+            <!-- Step-by-Step Action Log -->
+            <div>
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Execution Log</p>
+              <div id="action-log" class="max-h-36 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200/70 p-2.5 space-y-1.5 text-[11px] font-mono text-slate-600">
+                <div class="text-slate-400">Select an algorithm and press Run or Play.</div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 2: RACE MODE (2x2 SYNCHRONIZED COMPARISON)                  -->
+    <!-- ================================================================ -->
+    <section id="view-race" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-display text-lg font-extrabold text-slate-900">Race Mode — Head-to-Head Traversal</h2>
+          <p class="text-xs text-slate-500">Watch BFS, DFS, UCS, and IDS explore the exact same graph simultaneously.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="race-preset-select" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none">
+            <option value="campus">Campus Map (7 Nodes)</option>
+            <option value="weighted">Weighted Shortcut Trap</option>
+            <option value="maze">Deep Maze Tree</option>
+          </select>
+          <button type="button" id="btn-start-race" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shadow-indigo-200 transition cursor-pointer">
+            Start Race
+          </button>
+          <button type="button" id="btn-reset-race" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <div id="race-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 3: BENCHMARKS & ANALYTICS                                   -->
+    <!-- ================================================================ -->
+    <section id="view-benchmarks" class="hidden space-y-5">
+      <!-- Winner KPI Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">Fewest Expanded</p>
+          <p id="b-win-nodes" class="font-display text-lg font-extrabold text-slate-900 mt-1">—</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Lowest Path Cost</p>
+          <p id="b-win-cost" class="font-display text-lg font-extrabold text-emerald-700 mt-1">—</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-amber-600">Smallest Frontier</p>
+          <p id="b-win-mem" class="font-display text-lg font-extrabold text-slate-900 mt-1">—</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-sky-600">Fastest Run</p>
+          <p id="b-win-time" class="font-display text-lg font-extrabold text-slate-900 mt-1">—</p>
+        </div>
+      </div>
+
+      <!-- Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="font-display text-sm font-bold text-slate-900">Nodes Expanded</h3>
+          <p class="text-xs text-slate-500 mb-4">Lower bars indicate less exploration work.</p>
+          <div id="chart-nodes" class="grid grid-cols-5 gap-3 items-end h-48 border-b border-l border-slate-200 px-3"></div>
+          <div class="grid grid-cols-5 gap-3 px-3 pt-2 text-center text-xs font-bold text-slate-600">
+            <span>BFS</span><span>DFS</span><span>UCS</span><span>DLS</span><span>IDS</span>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+          <h3 class="font-display text-sm font-bold text-slate-900">Max Frontier Size</h3>
+          <p class="text-xs text-slate-500 mb-4">Peak memory demand held in queue/stack.</p>
+          <div id="chart-frontier" class="grid grid-cols-5 gap-3 items-end h-48 border-b border-l border-slate-200 px-3"></div>
+          <div class="grid grid-cols-5 gap-3 px-3 pt-2 text-center text-xs font-bold text-slate-600">
+            <span>BFS</span><span>DFS</span><span>UCS</span><span>DLS</span><span>IDS</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Comparison Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="font-display text-base font-bold text-slate-900">Algorithm Benchmark Table</h3>
+            <p id="bench-sub" class="text-xs text-slate-500">Live results computed on the current Sandbox graph.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button type="button" id="bench-mode-live" class="px-3 py-1 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm cursor-pointer">Live Run</button>
+              <button type="button" id="bench-mode-ref" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-600 cursor-pointer">Reference Equal-Weight</button>
+            </div>
+            <button type="button" id="btn-export-csv" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-xs sm:text-sm text-left">
+            <thead class="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-3">Algorithm</th>
+                <th class="px-4 py-3">Nodes Expanded</th>
+                <th class="px-4 py-3">Max Frontier</th>
+                <th class="px-4 py-3">Path Cost</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Time</th>
+              </tr>
+            </thead>
+            <tbody id="bench-tbody" class="divide-y divide-slate-100 bg-white text-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 4: LEARN & CODE                                             -->
+    <!-- ================================================================ -->
+    <section id="view-learn" class="hidden space-y-5">
+      <!-- Complexity Matrix -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <div>
+          <h2 class="font-display text-base font-bold text-slate-900">Complexity &amp; Properties Matrix</h2>
+          <p class="text-xs text-slate-500"><code class="font-mono">b</code> = branching factor, <code class="font-mono">d</code> = shallowest goal depth, <code class="font-mono">m</code> = max depth, <code class="font-mono">l</code> = depth limit.</p>
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-xs sm:text-sm text-left">
+            <thead class="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th class="px-4 py-3">Algorithm</th>
+                <th class="px-4 py-3">Data Structure</th>
+                <th class="px-4 py-3">Selection Rule</th>
+                <th class="px-4 py-3">Time</th>
+                <th class="px-4 py-3">Space</th>
+                <th class="px-4 py-3">Complete</th>
+                <th class="px-4 py-3">Optimal</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white text-slate-800">
+              <tr>
+                <td class="px-4 py-3 font-bold">BFS</td>
+                <td class="px-4 py-3">FIFO Queue</td>
+                <td class="px-4 py-3 text-xs">Shallowest first</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^(d+1))</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^(d+1))</td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Yes</span></td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-bold">Unit Cost</span></td>
+              </tr>
+              <tr>
+                <td class="px-4 py-3 font-bold">DFS</td>
+                <td class="px-4 py-3">LIFO Stack</td>
+                <td class="px-4 py-3 text-xs">Deepest first</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^m)</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b · m)</td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold">No*</span></td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">No</span></td>
+              </tr>
+              <tr>
+                <td class="px-4 py-3 font-bold">UCS</td>
+                <td class="px-4 py-3">Min-Priority Queue</td>
+                <td class="px-4 py-3 text-xs">Lowest path cost</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^(1+⌊C*/ε⌋))</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^(1+⌊C*/ε⌋))</td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Yes</span></td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Yes</span></td>
+              </tr>
+              <tr>
+                <td class="px-4 py-3 font-bold">DLS</td>
+                <td class="px-4 py-3">Bounded Stack</td>
+                <td class="px-4 py-3 text-xs">Deepest within l</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^l)</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b · l)</td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">If d ≤ l</span></td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">No</span></td>
+              </tr>
+              <tr>
+                <td class="px-4 py-3 font-bold">IDS</td>
+                <td class="px-4 py-3">Repeated Bounded Stack</td>
+                <td class="px-4 py-3 text-xs">Iterative l = 0,1,2…</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b^d)</td>
+                <td class="px-4 py-3 font-mono text-xs">O(b · d)</td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Yes</span></td>
+                <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 text-[11px] font-bold">Unit Cost</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tabbed Pseudocode Viewer -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5" id="pseudo-tabs">
+            <button type="button" data-pseudo="BFS" class="pseudo-tab active px-3.5 py-1.5 rounded-xl border border-transparent text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">BFS</button>
+            <button type="button" data-pseudo="DFS" class="pseudo-tab px-3.5 py-1.5 rounded-xl border border-transparent text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">DFS</button>
+            <button type="button" data-pseudo="UCS" class="pseudo-tab px-3.5 py-1.5 rounded-xl border border-transparent text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">UCS</button>
+            <button type="button" data-pseudo="DLS" class="pseudo-tab px-3.5 py-1.5 rounded-xl border border-transparent text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">DLS</button>
+            <button type="button" data-pseudo="IDS" class="pseudo-tab px-3.5 py-1.5 rounded-xl border border-transparent text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">IDS</button>
+          </div>
+          <button type="button" id="btn-copy-code" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+            Copy Code
+          </button>
+        </div>
+
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
+          <h3 id="pseudo-title" class="text-sm font-bold text-indigo-700"></h3>
+          <p id="pseudo-desc" class="text-xs text-slate-600"></p>
+          <pre id="pseudo-code" class="mt-2 rounded-xl bg-white border border-slate-200 p-4 font-mono text-xs sm:text-sm text-slate-800 overflow-x-auto leading-relaxed"></pre>
+        </div>
+      </div>
+
+      <!-- Real-World Applications -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-1.5">
+          <span class="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase">BFS</span>
+          <h3 class="text-sm font-bold text-slate-900">Transit &amp; Social Graphs</h3>
+          <p class="text-xs text-slate-500 leading-relaxed">Finds the fewest subway transfers or degrees of separation between users in unweighted networks.</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-1.5">
+          <span class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase">UCS</span>
+          <h3 class="text-sm font-bold text-slate-900">GPS &amp; Packet Routing</h3>
+          <p class="text-xs text-slate-500 leading-relaxed">Core idea behind Dijkstra's algorithm for shortest distance, lowest latency, or minimal toll routes.</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-1.5">
+          <span class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold uppercase">DFS / DLS</span>
+          <h3 class="text-sm font-bold text-slate-900">Web Crawling &amp; Mazes</h3>
+          <p class="text-xs text-slate-500 leading-relaxed">Explores deep link trees or puzzle branches using minimal memory, with DLS preventing runaway loops.</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-1.5">
+          <span class="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 text-[10px] font-bold uppercase">IDS</span>
+          <h3 class="text-sm font-bold text-slate-900">AI Game Engines</h3>
+          <p class="text-xs text-slate-500 leading-relaxed">Standard backbone for search under strict time and memory budgets when solution depth is unknown.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Inline Edge Weight Modal -->
+  <div id="edge-modal" class="hidden fixed inset-0 z-50 bg-slate-900/30 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-xs p-5 space-y-4">
+      <h3 class="font-display text-sm font-bold text-slate-900" id="edge-modal-title">Edit Edge Weight</h3>
+      <input id="edge-modal-input" type="number" min="1" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-mono focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeEdgeModal()" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">Cancel</button>
+        <button type="button" id="edge-modal-save" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimal Footer -->
+  <footer class="border-t border-slate-200/80 bg-white mt-auto">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+      <span class="font-semibold text-slate-700">PathLab <span class="text-slate-400 font-normal">— Interactive Graph Search Visualizer</span></span>
+      <span>100% client-side • Real-time BFS, DFS, UCS, DLS &amp; IDS</span>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // PRESETS & REFERENCE DATA
+    // =========================================================================
+    const PRESETS = {
+      campus: {
+        name: 'Campus Map',
+        insight: '',
+        weighted: false,
+        defaultStart: 'A',
+        defaultGoal: 'C',
+        nodes: {
+          A: { id: 'A', label: 'Entrance', x: 105, y: 235 },
+          B: { id: 'B', label: 'Corridor', x: 295, y: 115 },
+          C: { id: 'C', label: 'CS Lab', x: 695, y: 235 },
+          D: { id: 'D', label: 'Library', x: 215, y: 365 },
+          E: { id: 'E', label: 'Classroom', x: 405, y: 365 },
+          F: { id: 'F', label: 'Admin', x: 585, y: 365 },
+          G: { id: 'G', label: 'Seminar Hall', x: 505, y: 115 }
+        },
+        edges: [
+          { from: 'A', to: 'B', weight: 1 }, { from: 'A', to: 'D', weight: 1 },
+          { from: 'B', to: 'G', weight: 1 }, { from: 'B', to: 'C', weight: 1 },
+          { from: 'B', to: 'E', weight: 1 }, { from: 'G', to: 'C', weight: 1 },
+          { from: 'D', to: 'E', weight: 1 }, { from: 'E', to: 'F', weight: 1 },
+          { from: 'F', to: 'C', weight: 1 }
+        ]
+      },
+      weighted: {
+        name: 'Weighted Shortcut Trap',
+        insight: 'Try BFS vs. UCS! Direct edge A → C costs 50m (1 hop), while A → B → D → C costs only 2 + 2 + 2 = 6m (3 hops). BFS picks the expensive 1-hop route; UCS finds the cheapest 6m path.',
+        weighted: true,
+        defaultStart: 'A',
+        defaultGoal: 'C',
+        nodes: {
+          A: { id: 'A', label: 'Start', x: 120, y: 210 },
+          B: { id: 'B', label: 'Hall B', x: 310, y: 335 },
+          D: { id: 'D', label: 'Hall D', x: 500, y: 335 },
+          C: { id: 'C', label: 'Target', x: 680, y: 210 }
+        },
+        edges: [
+          { from: 'A', to: 'C', weight: 50 },
+          { from: 'A', to: 'B', weight: 2 },
+          { from: 'B', to: 'D', weight: 2 },
+          { from: 'D', to: 'C', weight: 2 }
+        ]
+      },
+      maze: {
+        name: 'Deep Maze Tree',
+        insight: 'Watch DFS dive deep down the left branch (A → B → D → G → I) before discovering the shallow goal C at depth 1! IDS and BFS find C quickly.',
+        weighted: false,
+        defaultStart: 'A',
+        defaultGoal: 'C',
+        nodes: {
+          A: { id: 'A', label: 'Root', x: 400, y: 65 },
+          B: { id: 'B', label: 'Left', x: 240, y: 155 },
+          C: { id: 'C', label: 'Goal', x: 560, y: 155 },
+          D: { id: 'D', label: 'L-1', x: 145, y: 260 },
+          E: { id: 'E', label: 'L-2', x: 325, y: 260 },
+          F: { id: 'F', label: 'R-1', x: 645, y: 260 },
+          G: { id: 'G', label: 'Dead 1', x: 95, y: 375 },
+          H: { id: 'H', label: 'Dead 2', x: 210, y: 375 },
+          I: { id: 'I', label: 'Dead 3', x: 325, y: 375 }
+        },
+        edges: [
+          { from: 'A', to: 'B', weight: 1 }, { from: 'A', to: 'C', weight: 1 },
+          { from: 'B', to: 'D', weight: 1 }, { from: 'B', to: 'E', weight: 1 },
+          { from: 'C', to: 'F', weight: 1 },
+          { from: 'D', to: 'G', weight: 1 }, { from: 'D', to: 'H', weight: 1 },
+          { from: 'E', to: 'I', weight: 1 }
+        ]
+      },
+      blank: {
+        name: 'Blank Canvas',
+        insight: 'Select "+ Node" above the canvas and click anywhere to build your own graph, then use "+ Edge" to connect nodes.',
+        weighted: false,
+        defaultStart: 'A',
+        defaultGoal: 'B',
+        nodes: {
+          A: { id: 'A', label: 'Start', x: 240, y: 235 },
+          B: { id: 'B', label: 'Goal', x: 560, y: 235 }
+        },
+        edges: []
+      }
+    };
+
+    const REF_BENCHMARK = [
+      { algo: 'BFS', algoKey: 'BFS', nodesExpanded: 3, maxFrontier: 2, cost: 1, status: 'Optimal', timeMs: 0.40 },
+      { algo: 'DFS', algoKey: 'DFS', nodesExpanded: 7, maxFrontier: 3, cost: 1, status: 'Optimal', timeMs: 0.50 },
+      { algo: 'UCS', algoKey: 'UCS', nodesExpanded: 3, maxFrontier: 2, cost: 1, status: 'Optimal', timeMs: 0.80 },
+      { algo: 'DLS (l=2)', algoKey: 'DLS', nodesExpanded: 4, maxFrontier: 2, cost: 1, status: 'Optimal', timeMs: 0.30 },
+      { algo: 'IDS', algoKey: 'IDS', nodesExpanded: 4, maxFrontier: 2, cost: 1, status: 'Optimal', timeMs: 0.30 }
+    ];
+
+    const PSEUDOCODE = {
+      BFS: {
+        title: 'Breadth-First Search (BFS)',
+        desc: 'Explores the graph level by level using a FIFO queue. Guarantees the shortest path when all edge weights are equal.',
+        raw: `function BFS(graph, start, goal):
+  queue ← [start]
+  explored ← empty set
+  while queue is not empty:
+    node ← queue.dequeue()
+    if node == goal: return path(node)
+    explored.add(node)
+    for each neighbor of node:
+      if neighbor not in explored and not in queue:
+        parent[neighbor] ← node
+        queue.enqueue(neighbor)
+  return failure`,
+        html: `<span class="kw">function</span> <span class="fn">BFS</span>(graph, start, goal):
+  queue ← [start]  <span class="cm">// FIFO Queue</span>
+  explored ← <span class="kw">empty set</span>
+  <span class="kw">while</span> queue <span class="kw">is not empty</span>:
+    node ← queue.<span class="fn">dequeue</span>()
+    <span class="kw">if</span> node == goal: <span class="kw">return</span> <span class="fn">path</span>(node)
+    explored.<span class="fn">add</span>(node)
+    <span class="kw">for each</span> neighbor <span class="kw">of</span> node:
+      <span class="kw">if</span> neighbor <span class="kw">not in</span> explored <span class="kw">and not in</span> queue:
+        parent[neighbor] ← node
+        queue.<span class="fn">enqueue</span>(neighbor)
+  <span class="kw">return</span> failure`
+      },
+      DFS: {
+        title: 'Depth-First Search (DFS)',
+        desc: 'Follows one branch deeply using a LIFO stack before backtracking. Low memory usage, but not guaranteed optimal.',
+        raw: `function DFS(graph, start, goal):
+  stack ← [start]
+  explored ← empty set
+  while stack is not empty:
+    node ← stack.pop()
+    if node == goal: return path(node)
+    if node not in explored:
+      explored.add(node)
+      for each neighbor of node:
+        if neighbor not in explored:
+          parent[neighbor] ← node
+          stack.push(neighbor)
+  return failure`,
+        html: `<span class="kw">function</span> <span class="fn">DFS</span>(graph, start, goal):
+  stack ← [start]  <span class="cm">// LIFO Stack</span>
+  explored ← <span class="kw">empty set</span>
+  <span class="kw">while</span> stack <span class="kw">is not empty</span>:
+    node ← stack.<span class="fn">pop</span>()
+    <span class="kw">if</span> node == goal: <span class="kw">return</span> <span class="fn">path</span>(node)
+    <span class="kw">if</span> node <span class="kw">not in</span> explored:
+      explored.<span class="fn">add</span>(node)
+      <span class="kw">for each</span> neighbor <span class="kw">of</span> node:
+        <span class="kw">if</span> neighbor <span class="kw">not in</span> explored:
+          parent[neighbor] ← node
+          stack.<span class="fn">push</span>(neighbor)
+  <span class="kw">return</span> failure`
+      },
+      UCS: {
+        title: 'Uniform-Cost Search (UCS)',
+        desc: 'Always expands the frontier node with the lowest accumulated path cost using a min-priority queue. Optimal for positive weights.',
+        raw: `function UCS(graph, start, goal):
+  pq ← [(0, start)]
+  bestCost[start] ← 0
+  while pq is not empty:
+    (cost, node) ← pq.popLowestCost()
+    if node == goal: return path(node), cost
+    for each (neighbor, weight) of node:
+      newCost ← cost + weight
+      if newCost < bestCost.get(neighbor, ∞):
+        bestCost[neighbor] ← newCost
+        parent[neighbor] ← node
+        pq.push((newCost, neighbor))
+  return failure`,
+        html: `<span class="kw">function</span> <span class="fn">UCS</span>(graph, start, goal):
+  pq ← [(<span class="nm">0</span>, start)]  <span class="cm">// Min-Priority Queue</span>
+  bestCost[start] ← <span class="nm">0</span>
+  <span class="kw">while</span> pq <span class="kw">is not empty</span>:
+    (cost, node) ← pq.<span class="fn">popLowestCost</span>()
+    <span class="kw">if</span> node == goal: <span class="kw">return</span> <span class="fn">path</span>(node), cost
+    <span class="kw">for each</span> (neighbor, weight) <span class="kw">of</span> node:
+      newCost ← cost + weight
+      <span class="kw">if</span> newCost &lt; bestCost.<span class="fn">get</span>(neighbor, ∞):
+        bestCost[neighbor] ← newCost
+        parent[neighbor] ← node
+        pq.<span class="fn">push</span>((newCost, neighbor))
+  <span class="kw">return</span> failure`
+      },
+      DLS: {
+        title: 'Depth-Limited Search (DLS)',
+        desc: 'Depth-first traversal bounded by a fixed limit l. Prevents infinite descent but misses goals deeper than l.',
+        raw: `function DLS(node, goal, limit):
+  if node == goal: return success
+  if limit == 0: return cutoff
+  for each child of node:
+    result ← DLS(child, goal, limit - 1)
+    if result == success: return success
+  return failure or cutoff`,
+        html: `<span class="kw">function</span> <span class="fn">DLS</span>(node, goal, limit):
+  <span class="kw">if</span> node == goal: <span class="kw">return</span> success
+  <span class="kw">if</span> limit == <span class="nm">0</span>: <span class="kw">return</span> cutoff
+  <span class="kw">for each</span> child <span class="kw">of</span> node:
+    result ← <span class="fn">DLS</span>(child, goal, limit - <span class="nm">1</span>)
+    <span class="kw">if</span> result == success: <span class="kw">return</span> success
+  <span class="kw">return</span> failure <span class="kw">or</span> cutoff`
+      },
+      IDS: {
+        title: 'Iterative Deepening Search (IDS)',
+        desc: 'Repeatedly runs DLS with increasing limits (0, 1, 2, …). Combines BFS completeness with DFS memory efficiency.',
+        raw: `function IDS(start, goal):
+  for limit = 0, 1, 2, ...:
+    result ← DLS(start, goal, limit)
+    if result == success:
+      return result`,
+        html: `<span class="kw">function</span> <span class="fn">IDS</span>(start, goal):
+  <span class="kw">for</span> limit = <span class="nm">0</span>, <span class="nm">1</span>, <span class="nm">2</span>, ...:
+    result ← <span class="fn">DLS</span>(start, goal, limit)
+    <span class="kw">if</span> result == success:
+      <span class="kw">return</span> result`
+      }
+    };
+
+    const DS_LABELS = {
+      BFS: '(FIFO Queue)', DFS: '(LIFO Stack)', UCS: '(Min-Priority Queue)',
+      DLS: '(Bounded Stack)', IDS: '(Repeated Bounded Stack)'
+    };
+
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    let currentPreset = 'campus';
+    let graph = { nodes: {}, edges: [], weighted: false, directed: false };
+    let selectedAlgo = 'BFS';
+    let activeTool = 'move';
+    let pendingEdgeFrom = null;
+    let draggingNodeId = null;
+    let editingEdgeIdx = null;
+    let traceSteps = [];
+    let currentStepIdx = -1;
+    let lastResult = null;
+    let playTimer = null;
+    let benchMode = 'live';
+    let currentBenchRows = [];
+    let raceTimer = null;
+
+    // =========================================================================
+    // TOAST & UTILS
+    // =========================================================================
+    let toastTimeout = null;
+    function showToast(msg, type = 'info') {
+      const el = document.getElementById('toast');
+      const m = document.getElementById('toast-msg');
+      el.className = 'fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border shadow-glass text-xs sm:text-sm font-medium flex items-center gap-3 transition-all';
+      if (type === 'error') el.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-800');
+      else if (type === 'success') el.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-800');
+      else el.classList.add('bg-white', 'border-slate-200', 'text-slate-800');
+      m.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(hideToast, 4000);
+    }
+    function hideToast() { document.getElementById('toast').classList.add('hidden'); }
+
+    function clonePreset(key) {
+      const p = PRESETS[key];
+      return {
+        weighted: p.weighted,
+        directed: false,
+        nodes: JSON.parse(JSON.stringify(p.nodes)),
+        edges: JSON.parse(JSON.stringify(p.edges))
+      };
+    }
+
+    function stopPlayback() {
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+      document.getElementById('btn-play').textContent = 'Play';
+    }
+
+    function getAdjacency(g = graph) {
+      const adj = {};
+      Object.keys(g.nodes).forEach((id) => (adj[id] = []));
+      g.edges.forEach((e) => {
+        if (adj[e.from] && adj[e.to]) {
+          adj[e.from].push({ to: e.to, weight: Number(e.weight) });
+          if (!g.directed) adj[e.to].push({ to: e.from, weight: Number(e.weight) });
+        }
+      });
+      Object.keys(adj).forEach((id) => adj[id].sort((a, b) => a.to.localeCompare(b.to)));
+      return adj;
+    }
+
+    function getPathCost(path, g = graph) {
+      if (!path || path.length < 2) return path && path.length === 1 ? 0 : null;
+      let total = 0;
+      for (let i = 0; i < path.length - 1; i++) {
+        const u = path[i], v = path[i + 1];
+        const e = g.edges.find((x) => (x.from === u && x.to === v) || (!g.directed && x.from === v && x.to === u));
+        if (e) total += Number(e.weight);
+      }
+      return total;
+    }
+
+    function nextNodeId() {
+      const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      for (let i = 0; i < alpha.length; i++) if (!graph.nodes[alpha[i]]) return alpha[i];
+      let n = 1;
+      while (graph.nodes[`N${n}`]) n++;
+      return `N${n}`;
+    }
+
+    // =========================================================================
+    // SEARCH ENGINE
+    // =========================================================================
+    function executeSearch(algo, start, goal, depthLimit = 2, g = graph) {
+      const adj = getAdjacency(g);
+      const steps = [];
+      let nodesExpanded = 0;
+      let maxFrontier = 0;
+      let foundPath = null;
+      const t0 = performance.now();
+
+      const record = (current, frontier, exploredSet, note, finalPath = null, edge = null) => {
+        if (frontier.length > maxFrontier) maxFrontier = frontier.length;
+        steps.push({
+          current,
+          frontier: frontier.slice(),
+          explored: Array.from(exploredSet),
+          note,
+          finalPath: finalPath ? finalPath.slice() : null,
+          edge,
+          nodesExpanded,
+          maxFrontier
+        });
+      };
+
+      if (algo === 'BFS') {
+        const q = [{ id: start, path: [start] }];
+        const explored = new Set();
+        const inQ = new Set([start]);
+        record(null, q.map((x) => x.id), explored, `Init FIFO queue with ${start}.`);
+        while (q.length) {
+          const item = q.shift();
+          inQ.delete(item.id);
+          nodesExpanded++;
+          if (item.id === goal) {
+            foundPath = item.path;
+            record(item.id, q.map((x) => x.id), explored, `Goal ${goal} reached! Path: ${foundPath.join(' → ')}`, foundPath);
+            break;
+          }
+          explored.add(item.id);
+          const added = [];
+          for (const nb of adj[item.id] || []) {
+            if (!explored.has(nb.to) && !inQ.has(nb.to)) {
+              q.push({ id: nb.to, path: [...item.path, nb.to] });
+              inQ.add(nb.to);
+              added.push(nb.to);
+            }
+          }
+          record(item.id, q.map((x) => x.id), explored, `Popped ${item.id} → discovered [${added.join(', ') || 'none'}].`, null, item.path.length > 1 ? [item.path[item.path.length - 2], item.id] : null);
+        }
+      } else if (algo === 'DFS') {
+        const st = [{ id: start, path: [start] }];
+        const explored = new Set();
+        record(null, st.map((x) => x.id), explored, `Init LIFO stack with ${start}.`);
+        while (st.length) {
+          const item = st.pop();
+          if (explored.has(item.id)) continue;
+          nodesExpanded++;
+          if (item.id === goal) {
+            foundPath = item.path;
+            record(item.id, st.map((x) => x.id), explored, `Goal ${goal} reached! Path: ${foundPath.join(' → ')}`, foundPath);
+            break;
+          }
+          explored.add(item.id);
+          const added = [];
+          for (const nb of (adj[item.id] || []).slice().reverse()) {
+            if (!explored.has(nb.to)) {
+              st.push({ id: nb.to, path: [...item.path, nb.to] });
+              added.push(nb.to);
+            }
+          }
+          record(item.id, st.map((x) => x.id), explored, `Popped ${item.id} → pushed [${added.join(', ') || 'none'}].`, null, item.path.length > 1 ? [item.path[item.path.length - 2], item.id] : null);
+        }
+      } else if (algo === 'UCS') {
+        const pq = [{ id: start, cost: 0, path: [start] }];
+        const best = { [start]: 0 };
+        const explored = new Set();
+        record(null, pq.map((x) => `${x.id}:${x.cost}`), explored, `Init Min-PQ with ${start} (cost 0).`);
+        while (pq.length) {
+          pq.sort((a, b) => a.cost - b.cost || a.id.localeCompare(b.id));
+          const item = pq.shift();
+          if (explored.has(item.id)) continue;
+          nodesExpanded++;
+          if (item.id === goal) {
+            foundPath = item.path;
+            record(item.id, pq.map((x) => `${x.id}:${x.cost}`), explored, `Goal ${goal} reached with optimal cost ${item.cost}!`, foundPath);
+            break;
+          }
+          explored.add(item.id);
+          const relaxed = [];
+          for (const nb of adj[item.id] || []) {
+            const nc = item.cost + nb.weight;
+            if (best[nb.to] === undefined || nc < best[nb.to]) {
+              best[nb.to] = nc;
+              pq.push({ id: nb.to, cost: nc, path: [...item.path, nb.to] });
+              relaxed.push(`${nb.to}(${nc})`);
+            }
+          }
+          record(item.id, pq.map((x) => `${x.id}:${x.cost}`), explored, `Popped ${item.id} (cost ${item.cost}) → relaxed [${relaxed.join(', ') || 'none'}].`, null, item.path.length > 1 ? [item.path[item.path.length - 2], item.id] : null);
+        }
+      } else if (algo === 'DLS') {
+        const st = [{ id: start, path: [start], depth: 0 }];
+        const explored = new Set();
+        record(null, st.map((x) => `${x.id}(d${x.depth})`), explored, `Started DLS with limit l = ${depthLimit}.`);
+        while (st.length) {
+          const item = st.pop();
+          nodesExpanded++;
+          if (item.id === goal) {
+            foundPath = item.path;
+            record(item.id, st.map((x) => `${x.id}(d${x.depth})`), explored, `Goal ${goal} found at depth ${item.depth}!`, foundPath);
+            break;
+          }
+          explored.add(item.id);
+          if (item.depth < depthLimit) {
+            for (const nb of (adj[item.id] || []).slice().reverse()) {
+              if (!item.path.includes(nb.to)) st.push({ id: nb.to, path: [...item.path, nb.to], depth: item.depth + 1 });
+            }
+            record(item.id, st.map((x) => `${x.id}(d${x.depth})`), explored, `Expanded ${item.id} at depth ${item.depth}.`, null, item.path.length > 1 ? [item.path[item.path.length - 2], item.id] : null);
+          } else {
+            record(item.id, st.map((x) => `${x.id}(d${x.depth})`), explored, `Cutoff at ${item.id} (depth ${item.depth} = limit).`);
+          }
+        }
+      } else if (algo === 'IDS') {
+        const maxL = Object.keys(g.nodes).length + 2;
+        for (let l = 0; l <= maxL; l++) {
+          const st = [{ id: start, path: [start], depth: 0 }];
+          const explored = new Set();
+          record(null, [`${start}(d0)`], explored, `IDS Iteration l = ${l}.`);
+          while (st.length) {
+            const item = st.pop();
+            nodesExpanded++;
+            if (item.id === goal) {
+              foundPath = item.path;
+              record(item.id, st.map((x) => `${x.id}(d${x.depth})`), explored, `Goal ${goal} found at l = ${l}!`, foundPath);
+              break;
+            }
+            explored.add(item.id);
+            if (item.depth < l) {
+              for (const nb of (adj[item.id] || []).slice().reverse()) {
+                if (!item.path.includes(nb.to)) st.push({ id: nb.to, path: [...item.path, nb.to], depth: item.depth + 1 });
+              }
+              record(item.id, st.map((x) => `${x.id}(d${x.depth})`), explored, `[l=${l}] Expanded ${item.id} (d=${item.depth}).`, null, item.path.length > 1 ? [item.path[item.path.length - 2], item.id] : null);
+            }
+          }
+          if (foundPath) break;
+        }
+      }
+
+      const elapsed = performance.now() - t0;
+      return {
+        algo: algo === 'DLS' ? `DLS (l=${depthLimit})` : algo,
+        algoKey: algo,
+        steps,
+        foundPath,
+        cost: foundPath ? getPathCost(foundPath, g) : null,
+        nodesExpanded,
+        maxFrontier,
+        timeMs: elapsed
+      };
+    }
+
+    // =========================================================================
+    // SANDBOX RENDERING
+    // =========================================================================
+    function populateNodeSelects(preserve = false) {
+      const ids = Object.keys(graph.nodes).sort();
+      const sSel = document.getElementById('start-select');
+      const gSel = document.getElementById('goal-select');
+      const prevS = preserve ? sSel.value : PRESETS[currentPreset].defaultStart;
+      const prevG = preserve ? gSel.value : PRESETS[currentPreset].defaultGoal;
+
+      const fill = (sel, val) => {
+        sel.innerHTML = '';
+        ids.forEach((id) => {
+          const o = document.createElement('option');
+          o.value = id;
+          o.textContent = `${id} (${graph.nodes[id].label})`;
+          if (id === val) o.selected = true;
+          sel.appendChild(o);
+        });
+      };
+      fill(sSel, ids.includes(prevS) ? prevS : ids[0]);
+      fill(gSel, ids.includes(prevG) ? prevG : ids[ids.length - 1]);
+    }
+
+    function renderSvg(targetSvgIds, g, step, startId, goalId, interactive = true) {
+      const edgesG = document.getElementById(targetSvgIds.edges);
+      const nodesG = document.getElementById(targetSvgIds.nodes);
+      const partG = targetSvgIds.particles ? document.getElementById(targetSvgIds.particles) : null;
+
+      const pathEdges = new Set();
+      const pathNodes = new Set();
+      if (step && step.finalPath) {
+        step.finalPath.forEach((n) => pathNodes.add(n));
+        for (let i = 0; i < step.finalPath.length - 1; i++) {
+          pathEdges.add(`${step.finalPath[i]}-${step.finalPath[i + 1]}`);
+          if (!g.directed) pathEdges.add(`${step.finalPath[i + 1]}-${step.finalPath[i]}`);
+        }
+      }
+
+      const exploredSet = new Set(step ? step.explored : []);
+      const frontierIds = new Set(step ? step.frontier.map((x) => String(x).split(/[:(]/)[0]) : []);
+      const currentNode = step ? step.current : null;
+
+      let eHtml = '';
+      g.edges.forEach((e, idx) => {
+        const u = g.nodes[e.from], v = g.nodes[e.to];
+        if (!u || !v) return;
+        const isPath = pathEdges.has(`${e.from}-${e.to}`);
+        const marker = g.directed ? (isPath ? 'marker-end="url(#arrow-path)"' : 'marker-end="url(#arrow-default)"') : '';
+        eHtml += `<g class="graph-edge" data-edge-idx="${idx}">
+          <line class="edge-line ${isPath ? 'edge-path-flow' : ''}" x1="${u.x}" y1="${u.y}" x2="${v.x}" y2="${v.y}"
+            stroke="${isPath ? '#059669' : '#CBD5E1'}" stroke-width="${isPath ? 4.5 : 2.5}" stroke-linecap="round" ${marker} />`;
+        if (g.weighted || Number(e.weight) !== 1) {
+          const mx = (u.x + v.x) / 2, my = (u.y + v.y) / 2;
+          eHtml += `<g>
+            <rect x="${mx - 21}" y="${my - 11}" width="42" height="22" rx="7"
+              fill="${isPath ? '#ECFDF5' : '#FFFFFF'}" stroke="${isPath ? '#059669' : '#CBD5E1'}" stroke-width="1.3" />
+            <text x="${mx}" y="${my + 4}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600"
+              fill="${isPath ? '#047857' : '#334155'}">${e.weight}m</text>
+          </g>`;
+        }
+        eHtml += `</g>`;
+      });
+      edgesG.innerHTML = eHtml;
+
+      // Travelling particle on current edge
+      if (partG) {
+        if (step && step.edge && g.nodes[step.edge[0]] && g.nodes[step.edge[1]]) {
+          const u = g.nodes[step.edge[0]], v = g.nodes[step.edge[1]];
+          partG.innerHTML = `<circle r="5" fill="#4F46E5">
+            <animate attributeName="cx" from="${u.x}" to="${v.x}" dur="0.35s" fill="freeze" />
+            <animate attributeName="cy" from="${u.y}" to="${v.y}" dur="0.35s" fill="freeze" />
+          </circle>`;
+        } else {
+          partG.innerHTML = '';
+        }
+      }
+
+      let nHtml = '';
+      Object.values(g.nodes).forEach((n) => {
+        let fill = '#FFFFFF', stroke = '#94A3B8', strokeW = 2.5, txt = '#0F172A';
+        const isCurrent = currentNode === n.id;
+
+        if (pathNodes.has(n.id)) { fill = '#059669'; stroke = '#047857'; strokeW = 3; txt = '#FFFFFF'; }
+        else if (isCurrent) { fill = '#4F46E5'; stroke = '#3730A3'; strokeW = 3; txt = '#FFFFFF'; }
+        else if (frontierIds.has(n.id)) { fill = '#FEF3C7'; stroke = '#D97706'; strokeW = 3; txt = '#92400E'; }
+        else if (exploredSet.has(n.id)) { fill = '#E0F2FE'; stroke = '#0284C7'; strokeW = 2.5; txt = '#0369A1'; }
+        else if (n.id === startId) { fill = '#ECFDF5'; stroke = '#059669'; strokeW = 3; txt = '#065F46'; }
+        else if (n.id === goalId) { fill = '#FFF1F2'; stroke = '#E11D48'; strokeW = 3; txt = '#9F1239'; }
+
+        const ring = (pendingEdgeFrom === n.id) ? `<circle cx="${n.x}" cy="${n.y}" r="29" fill="none" stroke="#4F46E5" stroke-width="2" stroke-dasharray="4 3" />` : '';
+        const pulse = (isCurrent && !pathNodes.has(n.id)) ? `<circle class="pulse-ring" cx="${n.x}" cy="${n.y}" r="23" fill="none" stroke="#4F46E5" stroke-width="3" />` : '';
+
+        nHtml += `<g class="graph-node ${interactive && activeTool !== 'move' ? 'mode-crosshair' : ''}" data-node-id="${n.id}">
+          ${ring}${pulse}
+          <circle class="node-core" cx="${n.x}" cy="${n.y}" r="22" fill="${fill}" stroke="${stroke}" stroke-width="${strokeW}" />
+          <text x="${n.x}" y="${n.y + 5}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="14" font-weight="800" fill="${txt}">${n.id}</text>
+          <text x="${n.x}" y="${n.y + 38}" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">${n.label}</text>`;
+
+        if (n.id === startId) {
+          nHtml += `<rect x="${n.x - 20}" y="${n.y - 43}" width="40" height="16" rx="8" fill="#059669" />
+            <text x="${n.x}" y="${n.y - 32}" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF">START</text>`;
+        } else if (n.id === goalId) {
+          nHtml += `<rect x="${n.x - 18}" y="${n.y - 43}" width="36" height="16" rx="8" fill="#E11D48" />
+            <text x="${n.x}" y="${n.y - 32}" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF">GOAL</text>`;
+        }
+        nHtml += `</g>`;
+      });
+      nodesG.innerHTML = nHtml;
+
+      if (interactive) attachSandboxEvents();
+    }
+
+    function renderSandbox(step = null) {
+      const start = document.getElementById('start-select').value;
+      const goal = document.getElementById('goal-select').value;
+      renderSvg({ edges: 'svg-edges', nodes: 'svg-nodes', particles: 'svg-particles' }, graph, step, start, goal, true);
+    }
+
+    function updateInspector(step = null) {
+      document.getElementById('step-badge').textContent = `Step ${currentStepIdx >= 0 ? currentStepIdx + 1 : 0} / ${traceSteps.length}`;
+
+      if (!step) {
+        document.getElementById('kpi-expanded').textContent = '0';
+        document.getElementById('kpi-frontier').textContent = '0';
+        document.getElementById('kpi-cost').textContent = '—';
+        document.getElementById('kpi-time').textContent = '—';
+        document.getElementById('inspector-path').innerHTML = '<span class="text-slate-400">Ready to run</span>';
+        document.getElementById('ds-frontier').innerHTML = '<span class="text-xs font-mono text-slate-400">empty</span>';
+        document.getElementById('ds-explored').innerHTML = '<span class="text-xs font-mono text-slate-400">empty</span>';
+        document.getElementById('action-log').innerHTML = '<div class="text-slate-400">Select an algorithm and press Run or Play.</div>';
+        return;
+      }
+
+      document.getElementById('kpi-expanded').textContent = step.nodesExpanded;
+      document.getElementById('kpi-frontier').textContent = step.maxFrontier;
+
+      const fEl = document.getElementById('ds-frontier');
+      fEl.innerHTML = step.frontier.length
+        ? step.frontier.map((x) => `<span class="px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-800 font-mono text-[11px] font-semibold shadow-2xs">${x}</span>`).join('')
+        : '<span class="text-xs font-mono text-slate-400">empty</span>';
+
+      const eEl = document.getElementById('ds-explored');
+      eEl.innerHTML = step.explored.length
+        ? step.explored.map((x) => `<span class="px-2 py-0.5 rounded-lg bg-white border border-sky-300 text-sky-800 font-mono text-[11px] font-semibold shadow-2xs">${x}</span>`).join('')
+        : '<span class="text-xs font-mono text-slate-400">empty</span>';
+
+      const pEl = document.getElementById('inspector-path');
+      if (step.finalPath) {
+        pEl.innerHTML = step.finalPath.map((n) => `<span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200">${n}</span>`).join('<span class="text-emerald-500">→</span>');
+        const c = getPathCost(step.finalPath);
+        document.getElementById('kpi-cost').textContent = graph.weighted ? `${c} m` : `${c}`;
+      } else if (lastResult && !lastResult.foundPath && currentStepIdx === traceSteps.length - 1) {
+        pEl.innerHTML = '<span class="text-rose-600">No path found (cutoff)</span>';
+        document.getElementById('kpi-cost').textContent = '—';
+      } else {
+        pEl.innerHTML = '<span class="text-indigo-600">Exploring…</span>';
+        document.getElementById('kpi-cost').textContent = '—';
+      }
+
+      if (lastResult) document.getElementById('kpi-time').textContent = `${lastResult.timeMs.toFixed(2)} ms`;
+
+      const logEl = document.getElementById('action-log');
+      const slice = traceSteps.slice(Math.max(0, currentStepIdx - 6), currentStepIdx + 1);
+      logEl.innerHTML = slice.map((s, i) => {
+        const isLast = i === slice.length - 1;
+        return `<div class="${isLast ? 'text-indigo-700 font-semibold' : 'text-slate-500'}">${isLast ? '▸ ' : ''}${s.note}</div>`;
+      }).join('');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // =========================================================================
+    // CANVAS INTERACTIONS
+    // =========================================================================
+    function getSvgCoords(svg, e) {
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      return pt.matrixTransform(svg.getScreenCTM().inverse());
+    }
+
+    function attachSandboxEvents() {
+      const svg = document.getElementById('graph-svg');
+
+      svg.querySelectorAll('.graph-node').forEach((el) => {
+        const id = el.dataset.nodeId;
+
+        el.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          if (activeTool === 'move') {
+            draggingNodeId = id;
+            el.setPointerCapture(e.pointerId);
+          } else if (activeTool === 'set-start') {
+            document.getElementById('start-select').value = id;
+            traceSteps = []; currentStepIdx = -1;
+            renderSandbox(null); updateInspector(null);
+            showToast(`Start set to ${id}`, 'success');
+          } else if (activeTool === 'set-goal') {
+            document.getElementById('goal-select').value = id;
+            traceSteps = []; currentStepIdx = -1;
+            renderSandbox(null); updateInspector(null);
+            showToast(`Goal set to ${id}`, 'success');
+          } else if (activeTool === 'delete') {
+            if (Object.keys(graph.nodes).length <= 2) return showToast('Keep at least 2 nodes.', 'error');
+            delete graph.nodes[id];
+            graph.edges = graph.edges.filter((ed) => ed.from !== id && ed.to !== id);
+            populateNodeSelects(true);
+            traceSteps = []; currentStepIdx = -1;
+            renderSandbox(null); updateInspector(null);
+          } else if (activeTool === 'add-edge') {
+            if (!pendingEdgeFrom) {
+              pendingEdgeFrom = id;
+              renderSandbox(null);
+              showToast(`Selected ${id}. Click another node to connect.`);
+            } else if (pendingEdgeFrom === id) {
+              pendingEdgeFrom = null;
+              renderSandbox(null);
+            } else {
+              const exists = graph.edges.find((ed) => (ed.from === pendingEdgeFrom && ed.to === id) || (!graph.directed && ed.from === id && ed.to === pendingEdgeFrom));
+              if (!exists) graph.edges.push({ from: pendingEdgeFrom, to: id, weight: 1 });
+              pendingEdgeFrom = null;
+              traceSteps = []; currentStepIdx = -1;
+              renderSandbox(null); updateInspector(null);
+            }
+          }
+        });
+
+        el.addEventListener('pointermove', (e) => {
+          if (draggingNodeId !== id) return;
+          const pt = getSvgCoords(svg, e);
+          graph.nodes[id].x = Math.max(40, Math.min(760, pt.x));
+          graph.nodes[id].y = Math.max(55, Math.min(420, pt.y));
+          renderSandbox(traceSteps[currentStepIdx] || null);
+        });
+
+        el.addEventListener('pointerup', () => { draggingNodeId = null; });
+        el.addEventListener('pointercancel', () => { draggingNodeId = null; });
+      });
+
+      svg.querySelectorAll('.graph-edge').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(el.dataset.edgeIdx, 10);
+          if (activeTool === 'delete') {
+            graph.edges.splice(idx, 1);
+            traceSteps = []; currentStepIdx = -1;
+            renderSandbox(null); updateInspector(null);
+          } else {
+            editingEdgeIdx = idx;
+            const ed = graph.edges[idx];
+            document.getElementById('edge-modal-title').textContent = `Edit Weight (${ed.from} → ${ed.to})`;
+            document.getElementById('edge-modal-input').value = ed.weight;
+            document.getElementById('edge-modal').classList.remove('hidden');
+          }
+        });
+      });
+    }
+
+    document.getElementById('graph-svg').addEventListener('click', (e) => {
+      if (activeTool !== 'add-node') return;
+      const pt = getSvgCoords(e.currentTarget, e);
+      const id = nextNodeId();
+      graph.nodes[id] = { id, label: `Node ${id}`, x: Math.max(40, Math.min(760, pt.x)), y: Math.max(55, Math.min(420, pt.y)) };
+      populateNodeSelects(true);
+      traceSteps = []; currentStepIdx = -1;
+      renderSandbox(null); updateInspector(null);
+    });
+
+    function closeEdgeModal() { document.getElementById('edge-modal').classList.add('hidden'); editingEdgeIdx = null; }
+    document.getElementById('edge-modal-save').addEventListener('click', () => {
+      if (editingEdgeIdx === null) return;
+      const val = Math.max(1, parseInt(document.getElementById('edge-modal-input').value || '1', 10));
+      graph.edges[editingEdgeIdx].weight = val;
+      if (val !== 1) graph.weighted = true;
+      closeEdgeModal();
+      traceSteps = []; currentStepIdx = -1;
+      renderSandbox(null); updateInspector(null);
+    });
+
+    // =========================================================================
+    // RACE MODE (2x2 SYNCHRONIZED)
+    // =========================================================================
+    function buildRaceGrid() {
+      const algos = ['BFS', 'DFS', 'UCS', 'IDS'];
+      const grid = document.getElementById('race-grid');
+      grid.innerHTML = algos.map((a) => `
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2" id="race-card-${a}">
+          <div class="flex items-center justify-between">
+            <span class="font-display font-extrabold text-sm text-slate-900">${a}</span>
+            <div id="race-badges-${a}" class="flex gap-1"></div>
+          </div>
+          <div class="dot-grid rounded-xl border border-slate-100 overflow-hidden">
+            <svg viewBox="0 0 800 470" class="w-full h-auto block">
+              <g id="race-edges-${a}"></g>
+              <g id="race-nodes-${a}"></g>
+            </svg>
+          </div>
+          <div class="grid grid-cols-3 gap-2 text-center text-[11px]">
+            <div class="bg-slate-50 rounded-lg py-1.5"><span class="text-slate-400 block">Expanded</span><strong id="race-exp-${a}" class="font-mono text-slate-900">0</strong></div>
+            <div class="bg-slate-50 rounded-lg py-1.5"><span class="text-slate-400 block">Frontier</span><strong id="race-fr-${a}" class="font-mono text-amber-700">0</strong></div>
+            <div class="bg-slate-50 rounded-lg py-1.5"><span class="text-slate-400 block">Cost</span><strong id="race-cost-${a}" class="font-mono text-emerald-700">—</strong></div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function resetRace() {
+      if (raceTimer) { clearInterval(raceTimer); raceTimer = null; }
+      const pKey = document.getElementById('race-preset-select').value;
+      const rg = clonePreset(pKey);
+      const start = PRESETS[pKey].defaultStart, goal = PRESETS[pKey].defaultGoal;
+      ['BFS', 'DFS', 'UCS', 'IDS'].forEach((a) => {
+        renderSvg({ edges: `race-edges-${a}`, nodes: `race-nodes-${a}` }, rg, null, start, goal, false);
+        document.getElementById(`race-exp-${a}`).textContent = '0';
+        document.getElementById(`race-fr-${a}`).textContent = '0';
+        document.getElementById(`race-cost-${a}`).textContent = '—';
+        document.getElementById(`race-badges-${a}`).innerHTML = '';
+      });
+    }
+
+    function startRace() {
+      resetRace();
+      const pKey = document.getElementById('race-preset-select').value;
+      const rg = clonePreset(pKey);
+      const start = PRESETS[pKey].defaultStart, goal = PRESETS[pKey].defaultGoal;
+      const algos = ['BFS', 'DFS', 'UCS', 'IDS'];
+      const results = {};
+      algos.forEach((a) => (results[a] = executeSearch(a, start, goal, 2, rg)));
+
+      let tick = 0;
+      const maxLen = Math.max(...algos.map((a) => results[a].steps.length));
+      raceTimer = setInterval(() => {
+        algos.forEach((a) => {
+          const r = results[a];
+          const idx = Math.min(tick, r.steps.length - 1);
+          const s = r.steps[idx];
+          renderSvg({ edges: `race-edges-${a}`, nodes: `race-nodes-${a}` }, rg, s, start, goal, false);
+          document.getElementById(`race-exp-${a}`).textContent = s.nodesExpanded;
+          document.getElementById(`race-fr-${a}`).textContent = s.maxFrontier;
+          if (idx === r.steps.length - 1 && r.cost !== null) {
+            document.getElementById(`race-cost-${a}`).textContent = rg.weighted ? `${r.cost}m` : `${r.cost}`;
+          }
+        });
+        tick++;
+        if (tick >= maxLen) {
+          clearInterval(raceTimer); raceTimer = null;
+          const minExp = Math.min(...algos.map((a) => results[a].nodesExpanded));
+          const minCost = Math.min(...algos.filter((a) => results[a].cost !== null).map((a) => results[a].cost));
+          algos.forEach((a) => {
+            const b = [];
+            if (results[a].nodesExpanded === minExp) b.push('<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">Most Efficient</span>');
+            if (results[a].cost === minCost) b.push('<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">Lowest Cost</span>');
+            document.getElementById(`race-badges-${a}`).innerHTML = b.join('');
+          });
+        }
+      }, 420);
+    }
+
+    // =========================================================================
+    // BENCHMARKS
+    // =========================================================================
+    function renderBenchmarks() {
+      let rows = [];
+      if (benchMode === 'ref') {
+        rows = REF_BENCHMARK;
+        document.getElementById('bench-sub').textContent = 'Reference equal-weight benchmark dataset (A → C).';
+      } else {
+        const start = document.getElementById('start-select').value;
+        const goal = document.getElementById('goal-select').value;
+        const limit = Math.max(0, parseInt(document.getElementById('depth-limit').value || '2', 10));
+        const raw = ['BFS', 'DFS', 'UCS', 'DLS', 'IDS'].map((a) => executeSearch(a, start, goal, limit));
+        const validCosts = raw.filter((r) => r.cost !== null).map((r) => r.cost);
+        const minC = validCosts.length ? Math.min(...validCosts) : null;
+        rows = raw.map((r) => ({ ...r, status: r.cost === null ? 'Cutoff' : r.cost === minC ? 'Optimal' : 'Suboptimal' }));
+        document.getElementById('bench-sub').textContent = `Live results for ${PRESETS[currentPreset].name} (${start} → ${goal}).`;
+      }
+      currentBenchRows = rows;
+
+      const minN = Math.min(...rows.map((r) => r.nodesExpanded));
+      document.getElementById('b-win-nodes').textContent = `${rows.filter((r) => r.nodesExpanded === minN).map((r) => r.algoKey).slice(0, 2).join('/')} (${minN})`;
+      const validC = rows.filter((r) => r.cost !== null);
+      document.getElementById('b-win-cost').textContent = validC.length ? `${Math.min(...validC.map((r) => r.cost))}${benchMode === 'live' && graph.weighted ? 'm' : ''}` : '—';
+      const minF = Math.min(...rows.map((r) => r.maxFrontier));
+      document.getElementById('b-win-mem').textContent = `${rows.filter((r) => r.maxFrontier === minF).map((r) => r.algoKey).slice(0, 2).join('/')} (${minF})`;
+      const minT = Math.min(...rows.map((r) => r.timeMs));
+      document.getElementById('b-win-time').textContent = `${minT.toFixed(2)} ms`;
+
+      document.getElementById('bench-tbody').innerHTML = rows.map((r) => {
+        const badge = r.status === 'Optimal'
+          ? '<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">Optimal</span>'
+          : r.status === 'Cutoff'
+          ? '<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold">Cutoff</span>'
+          : '<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[11px] font-bold">Suboptimal</span>';
+        return `<tr>
+          <td class="px-4 py-3 font-bold">${r.algo}</td>
+          <td class="px-4 py-3 font-mono text-xs">${r.nodesExpanded}</td>
+          <td class="px-4 py-3 font-mono text-xs">${r.maxFrontier}</td>
+          <td class="px-4 py-3 font-mono text-xs font-semibold">${r.cost === null ? '—' : r.cost}</td>
+          <td class="px-4 py-3">${badge}</td>
+          <td class="px-4 py-3 font-mono text-xs text-slate-500">${r.timeMs.toFixed(2)} ms</td>
+        </tr>`;
+      }).join('');
+
+      const drawBars = (containerId, values, colors) => {
+        const maxV = Math.max(1, ...values);
+        document.getElementById(containerId).innerHTML = values.map((v, i) => `
+          <div class="flex flex-col items-center justify-end h-full">
+            <span class="font-mono text-xs font-bold text-slate-700 mb-1">${v}</span>
+            <div class="bar-fill w-full max-w-[42px] ${colors[i]} rounded-t-xl" style="height: ${Math.max(8, Math.round((v / maxV) * 86))}%;"></div>
+          </div>`).join('');
+      };
+      const cols = ['bg-indigo-500', 'bg-amber-500', 'bg-emerald-500', 'bg-sky-500', 'bg-violet-500'];
+      drawBars('chart-nodes', rows.map((r) => r.nodesExpanded), cols);
+      drawBars('chart-frontier', rows.map((r) => r.maxFrontier), cols);
+    }
+
+    // =========================================================================
+    // NAVIGATION & EVENT WIRING
+    // =========================================================================
+    function switchTab(tab) {
+      stopPlayback();
+      document.querySelectorAll('.nav-pill').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      ['sandbox', 'race', 'benchmarks', 'learn'].forEach((v) => document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab));
+      if (tab === 'race') resetRace();
+      if (tab === 'benchmarks') renderBenchmarks();
+    }
+
+    function loadPreset(key) {
+      stopPlayback();
+      currentPreset = key;
+      graph = clonePreset(key);
+      pendingEdgeFrom = null;
+      traceSteps = []; currentStepIdx = -1; lastResult = null;
+      document.getElementById('preset-select').value = key;
+      document.getElementById('directed-dot').className = 'w-2 h-2 rounded-full bg-slate-400';
+      document.getElementById('directed-label').textContent = 'Undirected';
+
+      const ins = PRESETS[key].insight;
+      const box = document.getElementById('preset-insight');
+      if (ins) { document.getElementById('preset-insight-text').textContent = ins; box.classList.remove('hidden'); }
+      else box.classList.add('hidden');
+
+      populateNodeSelects(false);
+      renderSandbox(null);
+      updateInspector(null);
+    }
+
+    function prepareTrace() {
+      const start = document.getElementById('start-select').value;
+      const goal = document.getElementById('goal-select').value;
+      const limit = Math.max(0, parseInt(document.getElementById('depth-limit').value || '2', 10));
+      lastResult = executeSearch(selectedAlgo, start, goal, limit);
+      traceSteps = lastResult.steps;
+      currentStepIdx = -1;
+    }
+
+    function renderPseudo(key) {
+      const p = PSEUDOCODE[key];
+      document.getElementById('pseudo-title').textContent = p.title;
+      document.getElementById('pseudo-desc').textContent = p.desc;
+      document.getElementById('pseudo-code').innerHTML = p.html;
+      document.querySelectorAll('.pseudo-tab').forEach((b) => b.classList.toggle('active', b.dataset.pseudo === key));
+    }
+
+    // Bindings
+    document.querySelectorAll('.nav-pill').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('.pseudo-tab').forEach((b) => b.addEventListener('click', () => renderPseudo(b.dataset.pseudo)));
+    document.getElementById('preset-select').addEventListener('change', (e) => loadPreset(e.target.value));
+    document.getElementById('start-select').addEventListener('change', () => { stopPlayback(); traceSteps = []; currentStepIdx = -1; renderSandbox(null); updateInspector(null); });
+    document.getElementById('goal-select').addEventListener('change', () => { stopPlayback(); traceSteps = []; currentStepIdx = -1; renderSandbox(null); updateInspector(null); });
+
+    document.getElementById('btn-toggle-directed').addEventListener('click', () => {
+      graph.directed = !graph.directed;
+      document.getElementById('directed-dot').className = `w-2 h-2 rounded-full ${graph.directed ? 'bg-indigo-600' : 'bg-slate-400'}`;
+      document.getElementById('directed-label').textContent = graph.directed ? 'Directed' : 'Undirected';
+      traceSteps = []; currentStepIdx = -1;
+      renderSandbox(null); updateInspector(null);
+    });
+
+    document.getElementById('btn-toggle-inspector').addEventListener('click', () => {
+      const d = document.getElementById('inspector-drawer');
+      const col = document.getElementById('canvas-col');
+      const hidden = d.classList.toggle('hidden');
+      col.classList.toggle('lg:col-span-8', !hidden);
+      col.classList.toggle('lg:col-span-12', hidden);
+    });
+
+    document.querySelectorAll('.tool-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        activeTool = b.dataset.tool;
+        pendingEdgeFrom = null;
+        document.querySelectorAll('.tool-btn').forEach((x) => x.classList.toggle('active', x.dataset.tool === activeTool));
+        renderSandbox(traceSteps[currentStepIdx] || null);
+      });
+    });
+
+    document.getElementById('btn-auto-layout').addEventListener('click', () => {
+      const ids = Object.keys(graph.nodes);
+      const cx = 400, cy = 235, r = 155;
+      ids.forEach((id, i) => {
+        const ang = (2 * Math.PI * i) / ids.length - Math.PI / 2;
+        graph.nodes[id].x = Math.round(cx + r * Math.cos(ang));
+        graph.nodes[id].y = Math.round(cy + r * Math.sin(ang));
+      });
+      renderSandbox(traceSteps[currentStepIdx] || null);
+      showToast('Auto-arranged nodes in a circle.', 'info');
+    });
+
+    document.getElementById('btn-zoom-reset').addEventListener('click', () => loadPreset(currentPreset));
+
+    document.querySelectorAll('.algo-pill').forEach((b) => {
+      b.addEventListener('click', () => {
+        stopPlayback();
+        selectedAlgo = b.dataset.algo;
+        document.querySelectorAll('.algo-pill').forEach((x) => x.classList.toggle('active', x.dataset.algo === selectedAlgo));
+        document.getElementById('ds-label').textContent = DS_LABELS[selectedAlgo];
+        const w = document.getElementById('dls-limit-wrap');
+        w.classList.toggle('hidden', selectedAlgo !== 'DLS');
+        w.classList.toggle('flex', selectedAlgo === 'DLS');
+        traceSteps = []; currentStepIdx = -1;
+        renderSandbox(null); updateInspector(null);
+      });
+    });
+
+    document.getElementById('btn-limit-dec').addEventListener('click', () => {
+      const el = document.getElementById('depth-limit');
+      el.value = Math.max(0, parseInt(el.value || '0', 10) - 1);
+    });
+    document.getElementById('btn-limit-inc').addEventListener('click', () => {
+      const el = document.getElementById('depth-limit');
+      el.value = Math.min(12, parseInt(el.value || '0', 10) + 1);
+    });
+
+    document.getElementById('speed-slider').addEventListener('input', (e) => {
+      document.getElementById('speed-label').textContent = `${parseFloat(e.target.value).toFixed(2).replace(/\.00$/, '.0')}x`;
+    });
+
+    document.getElementById('btn-run').addEventListener('click', () => {
+      stopPlayback();
+      prepareTrace();
+      currentStepIdx = traceSteps.length - 1;
+      renderSandbox(traceSteps[currentStepIdx]);
+      updateInspector(traceSteps[currentStepIdx]);
+    });
+
+    document.getElementById('btn-step-fwd').addEventListener('click', () => {
+      stopPlayback();
+      if (!traceSteps.length) prepareTrace();
+      if (currentStepIdx < traceSteps.length - 1) {
+        currentStepIdx++;
+        renderSandbox(traceSteps[currentStepIdx]);
+        updateInspector(traceSteps[currentStepIdx]);
+      }
+    });
+
+    document.getElementById('btn-step-back').addEventListener('click', () => {
+      stopPlayback();
+      if (currentStepIdx > 0) {
+        currentStepIdx--;
+        renderSandbox(traceSteps[currentStepIdx]);
+        updateInspector(traceSteps[currentStepIdx]);
+      }
+    });
+
+    document.getElementById('btn-play').addEventListener('click', () => {
+      if (playTimer) { stopPlayback(); return; }
+      if (!traceSteps.length || currentStepIdx >= traceSteps.length - 1) prepareTrace();
+      document.getElementById('btn-play').textContent = 'Pause';
+      const speed = parseFloat(document.getElementById('speed-slider').value || '1');
+      playTimer = setInterval(() => {
+        if (currentStepIdx < traceSteps.length - 1) {
+          currentStepIdx++;
+          renderSandbox(traceSteps[currentStepIdx]);
+          updateInspector(traceSteps[currentStepIdx]);
+        } else stopPlayback();
+      }, Math.round(550 / speed));
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      stopPlayback(); traceSteps = []; currentStepIdx = -1; lastResult = null;
+      renderSandbox(null); updateInspector(null);
+    });
+
+    // Race Mode
+    document.getElementById('btn-start-race').addEventListener('click', startRace);
+    document.getElementById('btn-reset-race').addEventListener('click', resetRace);
+    document.getElementById('race-preset-select').addEventListener('change', resetRace);
+
+    // Benchmarks
+    document.getElementById('bench-mode-live').addEventListener('click', () => {
+      benchMode = 'live';
+      document.getElementById('bench-mode-live').className = 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm cursor-pointer';
+      document.getElementById('bench-mode-ref').className = 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 cursor-pointer';
+      renderBenchmarks();
+    });
+    document.getElementById('bench-mode-ref').addEventListener('click', () => {
+      benchMode = 'ref';
+      document.getElementById('bench-mode-ref').className = 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-slate-900 shadow-sm cursor-pointer';
+      document.getElementById('bench-mode-live').className = 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600 cursor-pointer';
+      renderBenchmarks();
+    });
+    document.getElementById('btn-export-csv').addEventListener('click', () => {
+      const header = 'Algorithm,Nodes Expanded,Max Frontier,Path Cost,Status,Time (ms)\n';
+      const body = currentBenchRows.map((r) => `${r.algo},${r.nodesExpanded},${r.maxFrontier},${r.cost ?? ''},${r.status},${r.timeMs.toFixed(2)}`).join('\n');
+      const blob = new Blob([header + body], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'pathlab-benchmarks.csv';
+      a.click();
+    });
+
+    // JSON Export / Import
+    document.getElementById('btn-export-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(graph, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'pathlab-graph.json';
+      a.click();
+      showToast('Exported graph JSON.', 'success');
+    });
+    document.getElementById('btn-import-json').addEventListener('click', () => document.getElementById('json-file-input').click());
+    document.getElementById('json-file-input').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (!parsed.nodes || !parsed.edges) throw new Error('Invalid schema');
+          graph = parsed;
+          populateNodeSelects(false);
+          renderSandbox(null); updateInspector(null);
+          showToast('Imported custom graph.', 'success');
+        } catch { showToast('Invalid JSON graph file.', 'error'); }
+      };
+      reader.readAsText(f);
+    });
+
+    // Copy Pseudocode
+    document.getElementById('btn-copy-code').addEventListener('click', () => {
+      const active = document.querySelector('.pseudo-tab.active').dataset.pseudo;
+      const ta = document.createElement('textarea');
+      ta.value = PSEUDOCODE[active].raw;
+      document.body.appendChild(ta); ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Pseudocode copied to clipboard!', 'success');
+    });
+
+    // Init
+    buildRaceGrid();
+    renderPseudo('BFS');
+    loadPreset('campus');
+  </script>
+</body>
+</html>
